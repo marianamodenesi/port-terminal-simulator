@@ -92,6 +92,25 @@ export class Simulation {
     this.startShips();
   }
 
+  // Undo a booking: take a ship out of a berth's line (or 'first free berth')
+  // and back to unassigned. Only possible before it starts loading.
+  // This is what lets the player plan ahead but commit late.
+  unassign(shipId) {
+    const ship = this.byId.get(shipId);
+    if (!ship || !ship.assignedTo || !['expected', 'waiting'].includes(ship.status)) {
+      throw new Error(`Ship ${shipId} has no booking to cancel`);
+    }
+    for (const berth of this.berths) berth.queue = berth.queue.filter((s) => s !== ship);
+    ship.assignedTo = null;
+    this.startShips(); // the next ship in that line may now be able to start
+  }
+
+  // Cost (positive = late fee) or earnings (negative = despatch) if this ship
+  // were sent to this berth now. Shown on the ship cards.
+  projectedCost(ship, berth) {
+    return this.costOf(ship, this.estimatedFinish(ship, berth));
+  }
+
   // --- Running the clock ----------------------------------------------------
 
   // Start every ship that can start now: berth free, ship arrived, first in

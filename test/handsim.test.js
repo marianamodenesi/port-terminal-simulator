@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LEVEL_1 } from '../src/config.js';
-import { runPolicy } from '../src/engine.js';
+import { runPolicy, Simulation } from '../src/engine.js';
 import { fcfs, fixedPlan, bestPlanBruteForce } from '../src/policies.js';
 
 const T = { Chinamax: 390000, Capesize: 180000, Panamax: 80000 };
@@ -38,7 +38,7 @@ test('brute force finds the US$9,450 plan (backfill ship 4 into B1)', () => {
 });
 
 test('a Chinamax can never be sent to B2 or B3', () => {
-  const sim = runPolicy(config, HAND, () => {});
+  const sim = new Simulation(config, HAND);
   sim.step(); sim.step(); // ships 1 and 2 have arrived
   assert.throws(() => sim.assign(2, 'B2'));
 });
@@ -48,4 +48,26 @@ test('ships still waiting at the horizon count accrued demurrage only', () => {
   const sim = runPolicy(short, HAND, () => {}); // nobody ever assigned
   const r = sim.results();
   assert.ok(r.netCost > 0 && r.despatch === 0);
+});
+
+test('a booking can be cancelled before the ship starts loading', () => {
+  const sim = new Simulation(config, HAND);
+  sim.step();                       // ship 1 (Panamax) arrives at t = 0
+  sim.assign(2, 'B1');              // book the Chinamax (in the line-up) on B1
+  sim.assign(1, 'B1');              // Panamax queues behind it, can't start yet
+  assert.equal(sim.byId.get(1).status, 'waiting');
+  sim.unassign(2);                  // change of mind: free B1 for the Panamax
+  assert.equal(sim.byId.get(1).status, 'loading');
+  assert.equal(sim.byId.get(2).assignedTo, null);
+  assert.throws(() => sim.unassign(1)); // already loading: too late
+});
+
+test('projected cost on a card matches what actually happens', () => {
+  const sim = new Simulation(config, HAND);
+  sim.step();
+  const ship = sim.byId.get(1);
+  const expected = sim.projectedCost(ship, sim.berth('B2'));
+  sim.assign(1, 'B2');
+  while (sim.step());
+  assert.ok(Math.abs(ship.cost - expected) < 1e-6);
 });

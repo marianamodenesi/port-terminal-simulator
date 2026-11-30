@@ -136,6 +136,22 @@ button[aria-pressed="true"] { border-color: var(--fg); }
 .ghost.capesize { background: var(--capesize); }
 .ghost.panamax  { background: var(--panamax); }
 
+/* ---------- Playtest fixes: money per choice, ships in line ---------- */
+.est span.fee  { color: #ffb4b4; }
+.est span.earn { color: #9be3bf; }
+.est span b { color: var(--fg); }
+.berth-info .fee { color: var(--bad); }
+.berth-info .earn { color: var(--good); }
+.berth-info .queued { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.line-label { color: var(--muted); }
+.mini { position: relative; display: inline-flex; align-items: center; height: 20px; padding: 0 22px 0 6px;
+  border-radius: 3px 10px 10px 3px; color: #fff; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.mini.chinamax { background: var(--chinamax); }
+.mini.capesize { background: var(--capesize); }
+.mini.panamax  { background: var(--panamax); }
+.x { cursor: pointer; margin-left: 6px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.35); font-size: 10px; }
+.mini .x { position: absolute; right: 3px; margin: 0; }
+
 /* ---------- Phone layout ---------- */
 @media (max-width: 900px) {
   .topbar { grid-template-columns: 1fr auto; }
