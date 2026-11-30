@@ -50,6 +50,15 @@ function liveCost(ship, t) {
   return over > 0 ? over * config.demurragePerHour : 0;
 }
 
+// What sending ship s to berth b now would mean: finish time and money.
+// Positive cost = late fee (demurrage), negative = earned bonus (despatch).
+function projection(s, b, t) {
+  const finish = Math.max(sim.berthAvailableAt(b), t, s.arrival) + sim.serviceTime(s, b);
+  return { hoursInPort: finish - s.arrival, cost: sim.costOf(s, finish) };
+}
+const shortMoney = (v) => `US$${(Math.abs(v) / 1000).toFixed(1)}k`;
+const moneyWord = (v) => (v > 0 ? `fee ${shortMoney(v)}` : `earns ${shortMoney(v)}`);
+
 // --- When does the game stop and ask the player? -------------------------------
 // A decision is pending when a berth is idle and an ARRIVED, unassigned ship
 // could use it. If the player presses Play anyway, they are holding that berth
@@ -108,7 +117,7 @@ function sendShip(shipId, berthId) {
 
 // Pointer events cover mouse, finger and pen with one piece of code.
 function onPointerDown(e) {
-  if (e.target.closest('button')) return;           // let the card's buttons work
+  if (e.target.closest('button, [data-cancel]')) return; // let buttons work
   const el = e.target.closest('[data-ship]');
   if (!el || demo()) return;
   const shipId = Number(el.dataset.ship);
@@ -159,6 +168,13 @@ function berthAt(x, y) {
 
 // Tap a berth after tapping a ship. Buttons inside cards: "First free berth".
 function onClick(e) {
+  const cancel = e.target.closest('[data-cancel]');
+  if (cancel) {
+    const id = Number(cancel.dataset.cancel);
+    try { sim.unassign(id); message = `Booking cancelled. Ship #${id} is free to go anywhere.`; }
+    catch { message = `Ship #${id} has already started loading, too late to change.`; }
+    selected = null; render(displayTime); return;
+  }
   const any = e.target.closest('[data-any]');
   if (any) { sendShip(Number(any.dataset.any), 'ANY'); render(displayTime); return; }
   const berth = e.target.closest('.berth');
@@ -241,7 +257,8 @@ function renderLineup(t) {
       const booked = s.assignedTo ? ` → ${s.assignedTo === 'ANY' ? 'first free' : s.assignedTo}` : '';
       return `<div class="lineup-ship ${selected === s.id ? 'selected' : ''} ${s.assignedTo ? 'booked' : ''}"
           data-ship="${s.id}" style="left:${x}%;top:${4 + lane * 22}px;background:var(--${cls(s)})">
-        #${s.id}<span class="full"> ${s.cls} · ${hours(s.arrival - t)}${booked}</span></div>`;
+        #${s.id}<span class="full"> ${s.cls} · ${hours(s.arrival - t)}${booked}</span>${s.assignedTo
+          ? `<span class="x" data-cancel="${s.id}" title="Cancel booking">✕</span>` : ''}</div>`;
     }).join('');
   setHTML('lineup', ticks + ships);
 }
@@ -254,15 +271,17 @@ function shipCard(s, t) {
   const queuedAt = sim.berths.find((b) => b.queue.includes(s));
   // Estimated time in port if sent to each berth now (decision support).
   let est;
-  if (queuedAt) {
-    est = `<span class="wide">In line for ${queuedAt.id}</span>`;
-  } else if (s.assignedTo === 'ANY') {
-    est = '<span class="wide">Waiting for the first free berth</span>';
+  if (queuedAt || s.assignedTo === 'ANY') {
+    const where = queuedAt ? `In line for ${queuedAt.id}` : 'Waiting for the first free berth';
+    est = `<span class="wide">${where}</span>
+      <button type="button" class="any" data-cancel="${s.id}">Cancel booking</button>`;
   } else {
+    // For each berth: hours in port and the money it would cost or earn.
     est = sim.berths.map((b) => {
       if (!sim.canUse(s, b)) return `<span class="no" title="${s.cls} doesn't fit ${b.id}">${b.id} 🔒</span>`;
-      const finish = Math.max(sim.berthAvailableAt(b), t) + sim.serviceTime(s, b);
-      return `<span title="Hours in port if sent to ${b.id} now">${b.id} ${Math.round(finish - s.arrival)} h</span>`;
+      const p = projection(s, b, t);
+      return `<span class="${p.cost > 0 ? 'fee' : 'earn'}" title="If sent to ${b.id} now: ${Math.round(p.hoursInPort)} h in port, ${p.cost > 0 ? 'late fee' : 'bonus'} ${money(Math.abs(p.cost))}">
+          <b>${b.id}</b> ${Math.round(p.hoursInPort)} h<br>${moneyWord(p.cost)}</span>`;
     }).join('') + `<button type="button" class="any" data-any="${s.id}">First free berth</button>`;
   }
   return `<div class="card ${cls(s)} ${selected === s.id ? 'selected' : ''} ${s.assignedTo ? 'booked' : ''}" data-ship="${s.id}">
@@ -270,7 +289,7 @@ function shipCard(s, t) {
       <div class="card-sub" title="Laytime: the time in port the contract allows for free">${left >= 0
         ? `Free time left ${hours(left)}` : `Over free time by ${hours(-left)}`}</div>
       <div class="laytime ${left < 0 ? 'over' : ''}"><div style="width:${used * 100}%"></div></div>
-      <div class="card-cost ${cost > 0 ? 'bad' : ''}" title="Demurrage: the late fee per hour over free time">Late fee ${money(cost)}</div>
+      <div class="card-cost ${cost > 0 ? 'bad' : ''}" title="Demurrage: the late fee per hour over free time">Late fee so far ${money(cost)}</div>
       <div class="est">${est}</div>
     </div>`;
 }
@@ -296,7 +315,10 @@ function renderBerths(t) {
       ship = `<div class="ship ${cls(s)}" style="width:calc(${width}% - 16px)">
           <div class="draft" style="height:${25 + progress * 45}%"></div>
           <span class="label">#${s.id} ${s.cls}</span></div>`;
-      info = `Loading ${Math.round(progress * 100)}% · done in ${hours(s.finish - t)}`;
+      // Where this ship will end up when it leaves: bonus or late fee.
+      const final = sim.costOf(s, s.finish);
+      info = `Loading ${Math.round(progress * 100)}% · done in ${hours(s.finish - t)} · ` +
+        `<span class="${final > 0 ? 'fee' : 'earn'}">on track for a ${final > 0 ? 'late fee' : 'bonus'} of ${money(Math.abs(final))}</span>`;
     }
     // While a ship is picked: light up berths it can use, lock the others,
     // and show what sending it here would mean.
@@ -304,14 +326,18 @@ function renderBerths(t) {
     if (sel) {
       if (sim.canUse(sel, b)) {
         state = 'ok';
-        const finish = Math.max(sim.berthAvailableAt(b), t, sel.arrival) + sim.serviceTime(sel, b);
-        preview = `<div class="preview">#${sel.id} here: ${Math.round(finish - sel.arrival)} h in port</div>`;
+        const p = projection(sel, b, t);
+        preview = `<div class="preview">#${sel.id} here: ${Math.round(p.hoursInPort)} h in port · ${p.cost > 0 ? 'late fee' : 'bonus'} ${money(Math.abs(p.cost))}</div>`;
       } else {
         state = 'locked';
         preview = `<div class="preview">🔒 ${sel.cls} doesn't fit here</div>`;
       }
     }
-    const queued = b.queue.length ? `Next: ${b.queue.map((q) => '#' + q.id).join(', ')}` : '';
+    // Ships booked on this berth, drawn in line next to it. Tap ✕ to cancel.
+    const line = b.queue.map((q) => `<span class="mini ${cls(q)}" style="min-width:${LENGTH[q.cls] / 4}px"
+        title="#${q.id} ${q.cls}, in line${q.status === 'expected' ? ' (not arrived yet)' : ''}">
+        #${q.id}${q.status === 'expected' ? ' ⏳' : ''}<span class="x" data-cancel="${q.id}" title="Cancel booking">✕</span></span>`).join('');
+    const queued = line ? `<span class="line-label">Next in line:</span>${line}` : '';
     return `<div class="berth ${state}" data-berth="${b.id}">
         <div class="berth-head"><span class="berth-name">${b.id} · ${b.rates.Chinamax ? 'deep water, fast loader' : 'standard'}</span>
           <span class="badges">${badges}</span></div>
