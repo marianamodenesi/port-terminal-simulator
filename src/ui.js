@@ -5,10 +5,12 @@ import { LEVEL_1 } from './config.js';
 import { generateShips } from './random.js';
 import { Simulation } from './engine.js';
 import { fcfs } from './policies.js';
+import { scoreLevel } from './score.js';
 
 const config = LEVEL_1;
-const seed = Number(new URLSearchParams(location.search).get('seed')) || 1;
-const sim = new Simulation(config, generateShips(config, seed));
+const seed = Number(new URLSearchParams(location.search).get('seed')) || config.seed;
+const ships = generateShips(config, seed);
+const sim = new Simulation(config, ships);
 
 // Real ship lengths (m), so ships are drawn to scale against the berth.
 const LENGTH = { Chinamax: 360, Capesize: 290, Panamax: 229 };
@@ -28,6 +30,8 @@ let selected = null;      // ship id picked by tap, or being dragged
 let drag = null;          // { shipId, ghost, startX, startY, moved }
 let dismissedDecision = null; // decision the player chose to skip (berth held on purpose)
 let message = null;       // short feedback after an action
+let usedDemo = false;     // the algorithm played at some point: no stars
+let resultsShown = false;
 
 const $ = (id) => document.getElementById(id);
 const demo = () => $('demo').checked;
@@ -91,6 +95,7 @@ function frame(now) {
     displayTime = playing ? target : sim.time;
     if (displayTime >= config.horizon) setPlaying(false);
   }
+  if (displayTime >= config.horizon && !resultsShown) showResults();
   render(displayTime);
   requestAnimationFrame(frame);
 }
@@ -218,7 +223,7 @@ function render(t) {
 function renderHint(t) {
   let text;
   if (t >= config.horizon) {
-    text = `Level over. Your net cost: ${money(sim.results().netCost)}. Results screen coming next.`;
+    text = `Level over. Your net cost: ${money(sim.results().netCost)}.`;
   } else if (demo()) {
     text = 'Watching the simple algorithm (first come, first served). Untick the box to play yourself.';
   } else if (drag?.moved) {
@@ -363,18 +368,77 @@ function renderStats(t, arrived) {
     <dt>Tonnes shipped</dt><dd>${(tonnes / 1e6).toFixed(2)} Mt</dd>`);
 }
 
+// --- Results screen --------------------------------------------------------------
+// Replays the same 30 days with each algorithm and compares net cost.
+function showResults() {
+  resultsShown = true;
+  const me = sim.results();
+  const { results, stars, count } = scoreLevel(config, ships, me.netCost);
+  const rows = [
+    { name: 'You', netCost: me.netCost, you: true },
+    ...results,
+    { name: 'Best possible', netCost: null, blurb: 'Coming soon: the lowest cost any plan could reach.' },
+  ];
+  const max = Math.max(1, ...rows.map((r) => r.netCost ?? 0));
+  const bar = (r) => (r.netCost === null ? '<div class="bar locked"></div>'
+    : `<div class="bar ${r.you ? 'you' : ''}" style="width:${Math.max(2, (Math.max(0, r.netCost) / max) * 100)}%"></div>`);
+  const starRow = usedDemo
+    ? '<p class="note">The algorithm played this run, so no stars. Play it yourself to earn them.</p>'
+    : `<div class="stars" aria-label="${count} of 3 stars">${stars.map((st) => `
+        <div class="star ${st.earned ? 'earned' : ''} ${st.locked ? 'locked' : ''}">
+          <span class="icon">${st.locked ? '🔒' : '★'}</span>
+          <span>${st.label}</span>
+          <small>${st.locked ? 'Unlocks in a later update' : `under ${money(st.target)}`}</small>
+        </div>`).join('')}</div>`;
+  const best = results.reduce((a, b) => (b.netCost < a.netCost ? b : a));
+  const diff = me.netCost - best.netCost;
+  const verdict = usedDemo ? '' : Math.abs(diff) < 1
+    ? `You tied with ${best.name}. You played exactly like it. Play again and try to beat it.`
+    : diff < 0
+      ? `You beat every algorithm by ${money(-diff)}.`
+      : `${best.name} did ${money(diff)} better. Play again and try to beat it.`;
+  $('results').innerHTML = `
+    <div class="results" role="dialog" aria-labelledby="results-title">
+      <h2 id="results-title">Level complete · 30 days</h2>
+      <div class="big ${me.netCost > 0 ? 'bad' : 'good'}">${money(me.netCost)}</div>
+      <div class="sub">your net cost (late fees minus bonuses). Lower is better.</div>
+      ${starRow}
+      <p class="verdict">${verdict}</p>
+      <div class="compare">${rows.map((r) => `
+        <div class="row ${r.you ? 'you' : ''}" title="${r.blurb ?? ''}">
+          <span class="who">${r.name}</span>
+          <div class="track">${bar(r)}</div>
+          <span class="amt">${r.netCost === null ? '—' : money(r.netCost)}</span>
+        </div>`).join('')}</div>
+      <dl class="breakdown">
+        <dt>Late fees paid</dt><dd>${money(me.demurrage)}</dd>
+        <dt>Bonuses earned</dt><dd>${money(me.despatch)}</dd>
+        <dt>Avg wait to berth</dt><dd>${hours(me.avgWait)}</dd>
+        <dt>Ships</dt><dd>${me.ships}</dd>
+        <dt>Tonnes shipped</dt><dd>${(me.tonnesShipped / 1e6).toFixed(2)} Mt</dd>
+      </dl>
+      <div class="actions">
+        <button type="button" id="btn-again">↻ Play again</button>
+        <button type="button" id="btn-look">Look at the port</button>
+      </div>
+    </div>`;
+  $('results').hidden = false;
+  $('btn-again').addEventListener('click', () => location.reload());
+  $('btn-look').addEventListener('click', () => { $('results').hidden = true; });
+}
+
 // --- Controls ------------------------------------------------------------------
 $('btn-play').addEventListener('click', () => { message = null; setPlaying(!playing); });
 document.querySelectorAll('.speed').forEach((btn) => btn.addEventListener('click', () => {
   speed = Number(btn.dataset.speed);
   document.querySelectorAll('.speed').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
 }));
-$('demo').addEventListener('change', () => { if (demo()) { selected = null; fcfs(sim); } });
+$('demo').addEventListener('change', () => { if (demo()) { usedDemo = true; selected = null; fcfs(sim); } });
 document.addEventListener('pointerdown', onPointerDown);
 document.addEventListener('pointermove', onPointerMove);
 document.addEventListener('pointerup', onPointerUp);
 document.addEventListener('pointercancel', onPointerUp);
 document.addEventListener('click', onClick);
 
-if (demo()) fcfs(sim);
+if (demo()) { usedDemo = true; fcfs(sim); }
 requestAnimationFrame(frame);

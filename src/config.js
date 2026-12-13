@@ -5,6 +5,7 @@
 // operation vs 27.2 h nominal). A berth with no rate for a class can't take it.
 export const LEVEL_1 = {
   name: 'Level 1',
+  seed: 39,                  // fixed arrivals so every player gets the same level
   horizon: 720,              // 30 days
   meanInterarrival: 14.5,    // exponential arrivals, ~75% berth utilization
   lineupWindow: 72,          // the player sees ships due in the next 72 h

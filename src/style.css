@@ -161,3 +161,35 @@ button[aria-pressed="true"] { border-color: var(--fg); }
   .cards { max-height: none; }
   .lineup-ship .full { display: none; } /* phones: just the ship number */
 }
+
+/* --- Results screen ------------------------------------------------------ */
+.results-backdrop { position: fixed; inset: 0; background: rgba(5, 12, 20, .75); display: grid; place-items: center; padding: 16px; z-index: 50; }
+.results-backdrop[hidden] { display: none; }
+.results { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px; width: min(560px, 100%); max-height: 100%; overflow: auto; text-align: center; }
+.results h2 { margin-bottom: 4px; }
+.results .big { font-size: 2.2rem; font-weight: 700; }
+.results .big.bad { color: var(--bad); }
+.results .big.good { color: var(--good); }
+.results .sub, .results .note { color: var(--muted); font-size: .85rem; margin: 2px 0 12px; }
+.stars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0; }
+.star { background: var(--panel-2); border-radius: 8px; padding: 8px 6px; display: flex; flex-direction: column; gap: 2px; font-size: .8rem; color: var(--muted); }
+.star .icon { font-size: 1.8rem; color: #45566a; line-height: 1; }
+.star.earned { color: var(--fg); }
+.star.earned .icon { color: #f5c542; }
+.star small { font-size: .7rem; }
+.verdict { margin: 10px 0; }
+.compare { display: grid; gap: 6px; margin: 10px 0 14px; text-align: left; }
+.compare .row { display: grid; grid-template-columns: 11em 1fr 7.5em; align-items: center; gap: 8px; font-size: .85rem; }
+.compare .row.you { font-weight: 700; }
+.compare .track { background: var(--panel-2); border-radius: 4px; height: 12px; }
+.compare .bar { height: 100%; border-radius: 4px; background: #6b7f96; }
+.compare .bar.you { background: #f5c542; }
+.compare .bar.locked { width: 100%; background: repeating-linear-gradient(45deg, transparent 0 6px, #2a3f58 6px 12px); }
+.compare .amt { text-align: right; font-variant-numeric: tabular-nums; }
+.breakdown { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; text-align: left; font-size: .85rem; margin: 0 0 14px; }
+.breakdown dt { color: var(--muted); }
+.breakdown dd { margin: 0; text-align: right; }
+.results .actions { display: flex; gap: 8px; justify-content: center; }
+@media (max-width: 600px) {
+  .compare .row { grid-template-columns: 8em 1fr 6.5em; font-size: .75rem; }
+}
